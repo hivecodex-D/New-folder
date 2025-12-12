@@ -1,0 +1,9 @@
+server:
+  port: 8080
+
+app:
+  gemini:
+    url: wss://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-pro:streamGenerateContent?key=AIzaSyBJfhHAIoaD8Gx1yd_Ze3LQR7qNCPntRv4
+  # replace with real endpoint
+    apiKey: AIzaSyBJfhHAIoaD8Gx1yd_Ze3LQR7qNCPntRv4
+    contentType: audio/webm   # or audio/pcm depending on your input format

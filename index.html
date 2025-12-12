@@ -1,0 +1,532 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>VibeEQ — Circular Audio Equalizer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root{
+      --bg:#0d1117;
+      --panel:#161b22;
+      --accent:#58a6ff;
+      --accent-2:#7ee787;
+      --muted:#8b949e;
+      --danger:#ff6b6b;
+      --radius:18px;
+      --glow-intensity:0;
+    }
+
+    [data-theme="light"]{
+      --bg:#f6f8fa;
+      --panel:#ffffff;
+      --accent:#4f46e5;
+      --accent-2:#06b6d4;
+      --muted:#475569;
+    }
+
+    html,body{height:100%;}
+    body{
+      margin:0; display:flex; align-items:center; justify-content:center;
+      background:radial-gradient(circle at 20% 20%, #1a2332 0%, var(--bg) 60%);
+      font-family:'Inter', system-ui, sans-serif; color: #eaeef2;
+      overflow:hidden;
+    }
+
+    .wrap{
+      width:min(1100px,96vw);
+      max-height:92vh;
+      background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));
+      border-radius:var(--radius);
+      padding:18px;
+      box-sizing:border-box;
+      border:1px solid rgba(255,255,255,0.04);
+      display:grid;
+      grid-template-columns:480px 1fr;
+      gap:18px;
+      position:relative;
+    }
+
+    header{display:flex; align-items:center; gap:12px; margin-bottom:6px}
+    .logo .mark{width:44px; height:44px; border-radius:9px; background:linear-gradient(135deg,var(--accent), var(--accent-2)); display:flex; align-items:center; justify-content:center; font-weight:700; color:#052046}
+
+    .left{display:flex; flex-direction:column; gap:14px; align-items:center; padding:12px; border-radius:12px}
+    canvas{width:100%; height:auto; border-radius:12px; display:block}
+
+    .controls{width:100%; display:flex; gap:8px; flex-wrap:wrap; justify-content:center}
+    .btn{padding:10px 14px; border-radius:12px; cursor:pointer; font-weight:600; border:none; background:linear-gradient(135deg, rgba(88,166,255,0.10), rgba(88,166,255,0.03)); color:var(--accent)}
+    .btn.secondary{background:transparent; color:var(--muted); border:1px dashed rgba(255,255,255,0.06)}
+    .select{padding:10px 14px; border-radius:10px; background:rgba(255,255,255,0.03); color:#fff}
+
+    .meta{padding:14px 16px; border-radius:12px; background:linear-gradient(180deg, rgba(255,255,255,0.01), rgba(255,255,255,0.005));}
+    .pill{padding:8px 12px; border-radius:999px; background:rgba(255,255,255,0.02); font-weight:600; color:var(--accent)}
+
+    .shimmer{position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none}
+    .hidden{display:none}
+
+    .reactive-glow{position:absolute; inset:0; pointer-events:none}
+
+    @media (max-width:980px){ .wrap{grid-template-columns:1fr} }
+  </style>
+</head>
+<body data-theme="dark">
+  <div class="reactive-glow" id="reactiveGlow"></div>
+  <div class="wrap" id="appWrap">
+    <div style="display:flex; flex-direction:column; gap:8px">
+      <header>
+        <div class="logo">
+          <div class="mark">V</div>
+          <div style="margin-left:8px">
+            <div style="font-weight:700">VibeEQ</div>
+            <div style="font-size:13px; color:var(--muted)">Circular Audio Equalizer</div>
+          </div>
+        </div>
+        <div style="margin-left:auto; display:flex; gap:8px; align-items:center">
+          <div style="font-size:13px; color:var(--muted)">Theme</div>
+          <div class="btn" id="themeSwitch" style="padding:6px 10px; font-weight:600">Toggle</div>
+          <button class="btn" id="minimalBtn">Minimal</button>
+        </div>
+      </header>
+
+      <div class="left">
+        <canvas id="visual" width="840" height="840"></canvas>
+
+        <div class="controls">
+          <button id="startBtn" class="btn">Start</button>
+          <button id="stopBtn" class="btn secondary">Stop</button>
+          <select id="deviceSelect" class="select"></select>
+          <button id="muteBtn" class="btn secondary">Mute</button>
+        </div>
+      </div>
+
+      <div class="shimmer hidden" id="shimmer"><div style="width:320px; height:12px; border-radius:8px; background:linear-gradient(90deg, rgba(255,255,255,0.06) 0%, rgba(255,255,255,0.12) 50%, rgba(255,255,255,0.06) 100%);"></div></div>
+    </div>
+
+    <div class="right">
+      <div class="meta">
+        <h3 style="margin:0 0 8px">About</h3>
+        <p style="margin:0; color:var(--muted)">Modernized UI — works best over HTTPS or localhost. Allow mic to see visualizer.</p>
+      </div>
+
+      <div class="meta" style="margin-top:12px">
+        <h3 style="margin:0 0 8px">Settings</h3>
+        <p style="margin:0; color:var(--muted)">FFT, smoothing and bar-count are configurable in code.</p>
+      </div>
+
+      <div style="display:flex; justify-content:flex-end; margin-top:18px">
+        <div class="pill">FPS: <span id="fps">0</span></div>
+      </div>
+
+      <footer style="grid-column:1/-1; margin-top:18px; color:var(--muted); font-size:13px">Made with ❤️ — VibeEQ</footer>
+    </div>
+  </div>
+
+  <script>
+  (async function main(){
+    // Grab elements safely
+    const visual = document.getElementById('visual');
+    if (!visual) return console.error('Canvas not found');
+    const ctx = visual.getContext('2d');
+    const startBtn = document.getElementById('startBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const muteBtn = document.getElementById('muteBtn');
+    const deviceSelect = document.getElementById('deviceSelect');
+    const fpsEl = document.getElementById('fps');
+    const shimmer = document.getElementById('shimmer');
+
+    // State
+    let audioCtx = null;
+    let analyser = null;
+    let sourceNode = null;
+    let gainNode = null;
+    let mediaStream = null;
+    let rafId = null;
+    let dataArray = null;
+    let smoothBuffer = null;
+    let muted = false;
+    let fpsCounter = { lastTick: performance.now(), frames: 0 };
+
+    const PARAMS = {
+      bars: 128,
+      maxBarLength: 160,
+      barWidth: 2.6,
+      smoothingTimeConstant: 0.22,
+      fftSize: 2048
+    };
+
+    function resizeCanvas(){
+      const rect = visual.getBoundingClientRect();
+      const dpr = Math.max(window.devicePixelRatio || 1, 1);
+      const size = Math.max(200, rect.width);
+      visual.width = Math.floor(size * dpr);
+      visual.height = Math.floor(size * dpr);
+      visual.style.height = size + 'px';
+      ctx.setTransform(dpr,0,0,dpr,0,0);
+    }
+
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    function lerp(a,b,t){ return a + (b-a)*t; }
+
+    function showShimmer(){ shimmer.classList.remove('hidden'); }
+    function hideShimmer(){ shimmer.classList.add('hidden'); }
+
+    async function populateDevices(){
+      try{
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const mics = devices.filter(d => d.kind === 'audioinput');
+        deviceSelect.innerHTML = '';
+        if (mics.length === 0){
+          const opt = document.createElement('option');
+          opt.value = '';
+          opt.textContent = 'No microphones found';
+          deviceSelect.appendChild(opt);
+          return;
+        }
+        mics.forEach((m, idx) => {
+          const opt = document.createElement('option');
+          opt.value = m.deviceId || '';
+          opt.textContent = m.label && m.label.length ? m.label : `Microphone ${idx+1}`;
+          deviceSelect.appendChild(opt);
+        });
+      }catch(err){
+        console.warn('enumerateDevices failed', err);
+        deviceSelect.innerHTML = '';
+        const opt = document.createElement('option'); opt.value = ''; opt.textContent = 'No devices'; deviceSelect.appendChild(opt);
+      }
+    }
+
+    function drawVisualizer(){
+      if (!analyser) return;
+
+      const now = performance.now();
+      fpsCounter.frames++;
+      if (now - fpsCounter.lastTick >= 500){
+        const fps = Math.round((fpsCounter.frames * 1000) / (now - fpsCounter.lastTick));
+        fpsEl.textContent = fps;
+        fpsCounter.lastTick = now;
+        fpsCounter.frames = 0;
+      }
+
+      analyser.fftSize = PARAMS.fftSize;
+      const freqCount = analyser.frequencyBinCount;
+      if (!dataArray || dataArray.length !== freqCount) dataArray = new Uint8Array(freqCount);
+      analyser.getByteFrequencyData(dataArray);
+
+      const W = visual.width / (window.devicePixelRatio || 1);
+      const H = visual.height / (window.devicePixelRatio || 1);
+      const cx = W/2, cy = H/2;
+      const minSide = Math.min(W,H);
+      const radius = (minSide/2) * 0.35;
+      const maxBar = Math.min(PARAMS.maxBarLength, minSide*0.25);
+      const bars = PARAMS.bars;
+
+      ctx.clearRect(0,0,W,H);
+
+      // glow background
+      const g = ctx.createRadialGradient(cx,cy, radius*0.1, cx,cy, radius*2.2);
+      g.addColorStop(0, 'rgba(110,231,183,0.06)');
+      g.addColorStop(1, 'rgba(5,12,22,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(cx,cy, radius*2.5, 0, Math.PI*2); ctx.fill();
+
+      ctx.save();
+      ctx.beginPath(); ctx.arc(cx,cy, radius*0.77, 0, Math.PI*2);
+      ctx.fillStyle = 'rgba(8,12,20,0.7)'; ctx.fill();
+      ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(255,255,255,0.03)'; ctx.stroke();
+      ctx.restore();
+
+      // compute spectrum buckets
+      for (let i = 0; i < bars; i++){
+        const frac = i / bars;
+        const idxCenter = Math.floor(Math.pow(frac, 1.6) * (dataArray.length - 1));
+        const spread = Math.max(2, Math.floor(dataArray.length / bars));
+        let sum = 0;
+        for (let k = -spread; k <= spread; k++){
+          const idx = Math.min(Math.max(0, idxCenter + k), dataArray.length - 1);
+          sum += dataArray[idx];
+        }
+        const magnitude = sum / (spread * 2 + 1);
+        const norm = magnitude / 255;
+        const t = 0.22;
+        smoothBuffer[i] = lerp(smoothBuffer[i], norm, t);
+      }
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      const angleStep = (Math.PI * 2) / bars;
+
+      for (let i = 0; i < bars; i++){
+        const v = smoothBuffer[i];
+        const barLen = v * maxBar;
+        const angle = i * angleStep - Math.PI / 2;
+
+        const hue = 160 - Math.floor(v * 130);
+        const sat = 70 + Math.floor(v * 25);
+        const light = 50 + Math.floor(v * 20);
+        const color = 'hsl(' + hue + ' ' + sat + '% ' + light + '%)';
+
+        const x1 = Math.cos(angle) * radius;
+        const y1 = Math.sin(angle) * radius;
+        const x2 = Math.cos(angle) * (radius + barLen);
+        const y2 = Math.sin(angle) * (radius + barLen);
+
+        // glow
+        ctx.beginPath();
+        ctx.lineCap = 'round';
+        ctx.lineWidth = Math.max(8 * (PARAMS.barWidth / 2.6) * (1 + v * 0.6), 2);
+        ctx.strokeStyle = 'rgba(88,166,255,' + (0.06 + v * 0.18) + ')';
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+
+        // main bar gradient
+        ctx.beginPath();
+        ctx.lineWidth = Math.max(PARAMS.barWidth, 1.2);
+        const lg = ctx.createLinearGradient(x1, y1, x2, y2);
+        lg.addColorStop(0, 'rgba(255,255,255,0.04)');
+        lg.addColorStop(0.5, color);
+        lg.addColorStop(1, 'rgba(255,255,255,0.02)');
+        ctx.strokeStyle = lg;
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+
+        // cap
+        ctx.beginPath();
+        ctx.fillStyle = color;
+        ctx.arc(x2, y2, Math.max(2.2, PARAMS.barWidth * 1.4), 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+
+      ctx.save();
+      ctx.fillStyle = 'rgba(255,255,255,0.9)';
+      ctx.font = '600 18px system-ui, Arial';
+      ctx.textAlign = 'center';
+      ctx.fillText('Mic Input', cx, cy + 6);
+      ctx.restore();
+
+      rafId = requestAnimationFrame(drawVisualizer);
+    }
+
+    async function setupAudio(stream){
+      try{
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = PARAMS.fftSize;
+        analyser.smoothingTimeConstant = PARAMS.smoothingTimeConstant;
+
+        if (sourceNode){ try{ sourceNode.disconnect(); }catch(e){} }
+        sourceNode = audioCtx.createMediaStreamSource(stream);
+
+        if (gainNode){ try{ gainNode.disconnect(); }catch(e){} }
+        gainNode = audioCtx.createGain();
+        gainNode.gain.value = muted ? 0 : 1;
+
+        sourceNode.connect(gainNode);
+        gainNode.connect(analyser);
+
+        smoothBuffer = new Float32Array(PARAMS.bars).fill(0);
+        if (rafId) cancelAnimationFrame(rafId);
+        hideShimmer();
+        drawVisualizer();
+      }catch(err){
+        console.error('setupAudio failed', err);
+        showShimmer();
+      }
+    }
+
+    function stopAudio(){
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = null;
+      if (mediaStream){
+        mediaStream.getTracks().forEach(t => t.stop());
+        mediaStream = null;
+      }
+      if (sourceNode){ try{ sourceNode.disconnect(); }catch(e){} sourceNode = null; }
+      if (analyser){ try{ analyser.disconnect(); }catch(e){} analyser = null; }
+      if (gainNode){ try{ gainNode.disconnect(); }catch(e){} gainNode = null; }
+      if (audioCtx){ try{ audioCtx.close(); }catch(e){} audioCtx = null; }
+      fpsEl.textContent = '0';
+      ctx.clearRect(0,0,visual.width, visual.height);
+      showShimmer();
+    }
+
+    async function startAudio(deviceId){
+      // require HTTPS or localhost
+      if (location.protocol !== 'https:' && location.hostname !== 'localhost'){
+        alert('This demo requires HTTPS or localhost to access the microphone.');
+        return;
+      }
+
+      stopAudio();
+      showShimmer();
+
+      try{
+        mediaStream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            deviceId: deviceId ? { exact: deviceId } : undefined,
+            echoCancellation: true,
+            noiseSuppression: true
+          }
+        });
+
+        await setupAudio(mediaStream);
+        await populateDevices();
+      }catch(err){
+        console.error('getUserMedia error', err);
+        hideShimmer();
+
+        if (err && err.name){
+          if (err.name === 'NotAllowedError'){
+            alert('Permission denied. Allow microphone in browser site settings and retry.');
+          } else if (err.name === 'NotFoundError' || err.name === 'OverconstrainedError'){
+            alert('No microphone found. Check your device.');
+          } else if (err.name === 'NotReadableError'){
+            alert('Microphone in use by another app. Close other apps and retry.');
+          } else {
+            alert('Error accessing microphone: ' + (err.message || err.name));
+          }
+        }
+      }
+    }
+
+    // events
+    startBtn.addEventListener('click', async () => {
+      startBtn.disabled = true;
+
+      try{
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        mediaStream = stream;
+        await setupAudio(mediaStream);
+        await populateDevices();
+      }catch(e){
+        console.error('Start click getUserMedia', e);
+        alert('Unable to access microphone. Ensure site is allowed and on HTTPS/localhost.');
+      }
+
+      startBtn.disabled = false;
+      startTranscriptionStream();
+    });
+
+    stopBtn.addEventListener('click', () => {
+        stopAudio(); 
+        stopTranscriptionStream();
+    });
+
+    muteBtn.addEventListener('click', function(){
+      muted = !muted;
+      muteBtn.textContent = muted ? 'Unmute' : 'Mute';
+      if (gainNode) gainNode.gain.value = muted ? 0 : 1;
+    });
+
+    deviceSelect.addEventListener('change', async function(){
+      const id = deviceSelect.value;
+      if (!id){ stopAudio(); return; }
+      await startAudio(id);
+    });
+
+    document.getElementById('themeSwitch').addEventListener('click', function(){
+      const cur = document.documentElement.getAttribute('data-theme') || 'dark';
+      const next = cur === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+    });
+
+    document.getElementById('minimalBtn').addEventListener('click', function(){
+      document.documentElement.classList.toggle('minimal');
+    });
+
+    // initial
+    await populateDevices();
+    showShimmer();
+
+  })();
+  </script>
+  <script>
+// ======================================================
+//  REAL-TIME STREAMING TRANSCRIPTION CLIENT (ATTACH TO BACKEND)
+// ======================================================
+
+// Adjust URL if backend runs elsewhere
+const TRANSCRIBE_WS = "ws://localhost:8080/ws/transcribe";
+
+let ws;
+let mediaRecorder;
+
+async function startTranscriptionStream() {
+    ws = new WebSocket(TRANSCRIBE_WS);
+
+    ws.onopen = async () => {
+        console.log("Connected to transcription backend");
+
+        // Get microphone audio (browser-encoded Opus)
+        const mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+
+        // Send small continuous chunks every 200ms
+        mediaRecorder = new MediaRecorder(mic, { mimeType: "audio/webm; codecs=opus" });
+
+        mediaRecorder.ondataavailable = (e) => {
+            if (e.data.size > 0 && ws.readyState === WebSocket.OPEN) {
+                ws.send(e.data); // <--- sends small chunks to Spring Boot backend
+            }
+        };
+
+        mediaRecorder.start(200); // every 200ms
+    };
+
+    ws.onmessage = (msg) => {
+        try {
+            const data = JSON.parse(msg.data);
+
+            if (data.type === "transcript") {
+                console.log("Partial transcript:", data.text);
+
+                // OPTIONAL: show text on your UI
+                showTranscriptOnScreen(data.text);
+            }
+        } catch (e) {
+            console.error("WS message error", e);
+        }
+    };
+
+    ws.onclose = () => console.warn("WebSocket closed");
+    ws.onerror = (e) => console.error("WebSocket error", e);
+}
+
+function stopTranscriptionStream() {
+    if (mediaRecorder && mediaRecorder.state !== "inactive") {
+        mediaRecorder.stop();
+    }
+    if (ws && ws.readyState === WebSocket.OPEN) ws.close();
+}
+
+// Overlay on screen (optional)
+function showTranscriptOnScreen(text) {
+    let el = document.getElementById("transcript-output");
+    if (!el) {
+        el = document.createElement("div");
+        el.id = "transcript-output";
+        el.style.position = "absolute";
+        el.style.bottom = "20px";
+        el.style.left = "50%";
+        el.style.transform = "translateX(-50%)";
+        el.style.padding = "10px 18px";
+        el.style.fontSize = "18px";
+        el.style.color = "white";
+        el.style.background = "rgba(0,0,0,0.4)";
+        el.style.borderRadius = "12px";
+        el.style.maxWidth = "70%";
+        el.style.textAlign = "center";
+        document.body.appendChild(el);
+    }
+    el.textContent = text;
+}
+</script>
+
+</body>
+</html>
